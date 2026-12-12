@@ -237,6 +237,17 @@ pub enum Error {
 }
 
 impl Error {
+    pub(crate) fn save_can_be_repeated(&self) -> bool {
+        match self {
+            Self::InvestigationStorage(_)
+            | Self::Checkpoint(lens_investigations::CheckpointError::Store(_)) => true,
+            Self::StateStorage(error) | Self::Storage(StoreError::Storage(error)) => {
+                temporarily_unavailable(error)
+            }
+            _ => false,
+        }
+    }
+
     pub fn is_control_failure(&self) -> bool {
         matches!(
             self,
@@ -265,6 +276,20 @@ impl Error {
             _ => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
+}
+
+fn temporarily_unavailable(error: &litellm_storage_clickhouse::Error) -> bool {
+    use litellm_storage_clickhouse::Error as TransportError;
+    matches!(
+        error,
+        TransportError::Transport
+            | TransportError::SchemaFailed(408 | 429 | 502..=504)
+            | TransportError::QueryFailed(408 | 429 | 502..=504)
+            | TransportError::StateFailed {
+                status: 408 | 429 | 502..=504,
+                ..
+            }
+    )
 }
 
 fn storage_status(error: &StoreError) -> StatusCode {
